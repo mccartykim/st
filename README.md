@@ -51,6 +51,77 @@ xrdb merge pathToXresourcesFile
 
 Add `st.url = "github:siduck/st";` to your inputs and install `inputs.st.packages."${system}".st-snazzy` package
 
+### Declarative configuration (NixOS / home-manager / nixpkgs overlay)
+
+This fork ships a typed Nix configuration surface that generates `config.def.h`
+from a schema. Three layers, same schema:
+
+**1. Plain package override** — works on any nixpkgs consumer with no module needed:
+
+```nix
+pkgs.st-snazzy.override {
+  config = {
+    font = "Iosevka:pixelsize=14:antialias=true:autohint=true";
+    alpha = 0.92;
+    colors.background = "#1a1a1a";
+  };
+}
+```
+
+**2. Nixpkgs overlay** — adds `st-snazzy` to `pkgs`:
+
+```nix
+{
+  inputs.st.url = "github:mccartykim/st";
+  outputs = { nixpkgs, st, ... }: {
+    nixosConfigurations.mybox = nixpkgs.lib.nixosSystem {
+      modules = [{
+        nixpkgs.overlays = [ st.overlays.default ];
+      }];
+    };
+  };
+}
+```
+
+**3. NixOS module** (`st.nixosModules.default`) and **home-manager module**
+(`st.homeManagerModules.default`) — both expose `programs.st-snazzy.*` with
+identical option names. Each typed option carries the corresponding suckless
+comment from `config.def.h` as its description, so `man configuration.nix`
+becomes a usable reference:
+
+```nix
+programs.st-snazzy = {
+  enable = true;
+  fontPackage = pkgs.jetbrains-mono;  # auto-registers with fonts.packages
+  config = {
+    font = "JetBrains Mono:pixelsize=14:antialias=true:autohint=true";
+    borderpx = 6;
+    alpha = 0.92;
+    colors = {
+      background = "#1d1f21";
+      foreground = "#c5c8c6";
+      ansi = { black = "#1d1f21"; red = "#cc6666"; /* ... */ };
+    };
+  };
+};
+```
+
+**`extraConfig`** — the typed surface covers all ~40 scalar globals and the
+260-entry color palette. The shortcut/key arrays (`shortcuts[]`, `key[]`,
+`mshortcuts[]`, `mkeys[]`, `selmasks[]`) ship as a raw C string in
+`config.extraConfig` because they reference X11 keysym macros and function
+pointers to symbols defined in `st.c`/`x.c` — typing them in Nix would
+couple this module to one fork's symbol table. The default `extraConfig`
+reproduces the stock hand-written arrays so omitting the option preserves
+upstream keybindings. See `nix/_schema.nix` for the full rationale and to
+override.
+
+**Internals** — `nix/lib.nix` is the public boundary (`mkConfig`, `schema`,
+`emitters`, `defaultColors`, `defaultExtraConfig`). Files prefixed `_` are
+internal and may change between releases. The generator (`_mkConfigDefH.nix`)
+is schema-driven and has no st-specific knowledge — a future `nix-suckless`
+repo can lift it to wrap dwm, dmenu, surf, slstatus, and friends.
+
 ## Fonts
 
 - Install JetbrainsMono Mono Nerd Font or any nerd font from [here](https://www.nerdfonts.com/font-downloads)

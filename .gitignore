@@ -3,3 +3,5 @@ st
 *.o
 *.rej
 *.orig
+result
+result-*
