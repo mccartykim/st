@@ -1,17 +1,10 @@
 { config, lib, pkgs, ... }:
 
-# NixOS module: programs.st-snazzy.*
-#
-# Conventions follow programs.{vim,neovim} in nixpkgs:
-#   - `enable` via lib.mkEnableOption
-#   - `package` via lib.mkPackageOption
-#   - `finalPackage` as a readOnly derived output (the wrapped/configured result)
-#   - No auto-detect helpers — the user configures their font, shell, and
-#     fonts.packages directly. The module sticks to one job: install the
-#     configured st binary.
+# home-manager module: programs.st-snazzy.* (siduck/st fork — this repo)
 
 let
   stLib = import ./lib.nix { inherit lib; inherit (pkgs) writeText; };
+  fork = stLib.loadFork "snazzy";
   cfg = config.programs.st-snazzy;
 in
 {
@@ -28,21 +21,20 @@ in
     };
 
     config = stLib.mkOptions {
+      inherit (fork) schema defaultExtraConfig;
       extraConfigDescription = ''
         Raw C appended after the typed declarations, replacing the default
         shortcuts[]/key[]/mshortcuts[]/mkeys[]/selmasks[] block. Defaults to
         the upstream-equivalent hand-written block (so omitting this option
-        preserves stock keybindings). See `nix/_schema.nix` for the full
-        rationale on which arrays are not typed.
+        preserves stock keybindings).
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.finalPackage ];
-
+    home.packages = [ cfg.finalPackage ];
     programs.st-snazzy.finalPackage = cfg.package.override {
-      config = stLib.pickValues cfg.config;
+      config = stLib.pickValues fork.schema cfg.config;
       extraConfig = cfg.config.extraConfig;
     };
   };

@@ -1,14 +1,13 @@
 { config, lib, pkgs, ... }:
 
-# home-manager module: programs.st-snazzy.*
+# NixOS module: programs.st-snazzy.* (siduck/st fork — this repo)
 #
-# Mirrors `nix/nixos-module.nix` — same option surface, but installs the
-# package into `home.packages` instead of `environment.systemPackages`.
-# Follows the home-manager `programs.neovim` conventions: enable / package /
-# finalPackage; no auto-detect helpers.
+# Conventions follow programs.{vim,neovim} in nixpkgs:
+#   enable / package / finalPackage / config — no auto-detect helpers.
 
 let
   stLib = import ./lib.nix { inherit lib; inherit (pkgs) writeText; };
+  fork = stLib.loadFork "snazzy";
   cfg = config.programs.st-snazzy;
 in
 {
@@ -25,21 +24,20 @@ in
     };
 
     config = stLib.mkOptions {
+      inherit (fork) schema defaultExtraConfig;
       extraConfigDescription = ''
         Raw C appended after the typed declarations, replacing the default
         shortcuts[]/key[]/mshortcuts[]/mkeys[]/selmasks[] block. Defaults to
         the upstream-equivalent hand-written block (so omitting this option
-        preserves stock keybindings). See `nix/_schema.nix` for the full
-        rationale on which arrays are not typed.
+        preserves stock keybindings).
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ cfg.finalPackage ];
-
+    environment.systemPackages = [ cfg.finalPackage ];
     programs.st-snazzy.finalPackage = cfg.package.override {
-      config = stLib.pickValues cfg.config;
+      config = stLib.pickValues fork.schema cfg.config;
       extraConfig = cfg.config.extraConfig;
     };
   };
