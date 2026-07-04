@@ -1,56 +1,93 @@
 {
-  description = "snazzy terminal (suckless + lightweight)";
+  description = "Multi-fork suckless st (vanilla + snazzy + luke) with typed Nix configuration";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
   inputs.flake-utils.url = "github:numtide/flake-utils";
 
   outputs = { self, nixpkgs, flake-utils }:
     let
-      # System-independent outputs (overlays, modules) live outside
-      # eachDefaultSystem so they're available across all systems.
       overlays.default = import ./nix/overlay.nix;
-      nixosModules.default = import ./nix/nixos-module.nix;
-      homeManagerModules.default = import ./nix/home-manager-module.nix;
+
+      nixosModules = {
+        vanilla = import ./nix/nixos-module-vanilla.nix;
+        snazzy  = import ./nix/nixos-module-snazzy.nix;
+        luke    = import ./nix/nixos-module-luke.nix;
+        # Back-compat for PR #1 consumers using `nixosModules.default`.
+        default = import ./nix/nixos-module-snazzy.nix;
+      };
+
+      homeManagerModules = {
+        vanilla = import ./nix/home-manager-module-vanilla.nix;
+        snazzy  = import ./nix/home-manager-module-snazzy.nix;
+        luke    = import ./nix/home-manager-module-luke.nix;
+        default = import ./nix/home-manager-module-snazzy.nix;
+      };
     in
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        stLib = import ./nix/lib.nix { inherit (pkgs) lib writeText; };
+        # Apply our overlay to get the three peer packages.
+        pkgsWith = pkgs.extend overlays.default;
+        stLib = pkgsWith.stLib;
       in
       rec {
         packages = flake-utils.lib.flattenTree {
-          st-snazzy = pkgs.callPackage ./default.nix { };
-          # Example of the typed-config consumer surface: identical defaults
-          # but with the font swapped to demonstrate the override path.
-          st-snazzy-configured = pkgs.callPackage ./default.nix {
+          # Default = snazzy (this repo).
+          default = pkgsWith.st-snazzy;
+          st = pkgsWith.st;
+          st-snazzy = pkgsWith.st-snazzy;
+          st-luke = pkgsWith.st-luke;
+
+          # Example of the typed-config consumer surface.
+          st-snazzy-configured = pkgsWith.st-snazzy.override {
             config = {
               font = "JetBrainsMono Nerd Font :pixelsize=14:antialias=true:autohint=true";
             };
           };
-          # The generated default config.def.h, exposed so reviewers can
-          # diff it against the hand-written source:
-          #   diff -bw <(nix eval --raw .#defaultConfigDefH) ./config.def.h
-          defaultConfigDefH = stLib.mkConfig { };
+
+          # Generated default config.def.h for each fork (handy for diffing
+          # against upstream).
+          configDefH-vanilla =
+            let f = stLib.loadFork "vanilla"; in
+            stLib.mkConfig { inherit (f) schema defaultExtraConfig; };
+          configDefH-snazzy =
+            let f = stLib.loadFork "snazzy"; in
+            stLib.mkConfig { inherit (f) schema defaultExtraConfig; };
+          configDefH-luke =
+            let f = stLib.loadFork "luke"; in
+            stLib.mkConfig { inherit (f) schema defaultExtraConfig; };
         };
-        defaultPackage = packages.st-snazzy;
-        # `nix flake check` runs everything in `checks.${system}`; we put
-        # the VM render test here so version bumps catch breakage.
+
+        # Per-fork VM render tests. Same harness; different package.
         checks = {
-          terminal = import ./nix/tests/terminal.nix {
+          terminal-vanilla = import ./nix/tests/terminal.nix {
             inherit pkgs;
-            stPackage = packages.st-snazzy;
+            stPackage = pkgsWith.st;
+          };
+          terminal-snazzy = import ./nix/tests/terminal.nix {
+            inherit pkgs;
+            stPackage = pkgsWith.st-snazzy;
+          };
+          terminal-luke = import ./nix/tests/terminal.nix {
+            inherit pkgs;
+            stPackage = pkgsWith.st-luke;
           };
         };
-        apps.st-snazzy = flake-utils.lib.mkApp {
-          drv = packages.st-snazzy;
-          exePath = "/bin/st";
+
+        apps = {
+          default = flake-utils.lib.mkApp {
+            drv = packages.st-snazzy;
+            exePath = "/bin/st";
+          };
+          st = flake-utils.lib.mkApp { drv = packages.st; exePath = "/bin/st"; };
+          st-snazzy = flake-utils.lib.mkApp { drv = packages.st-snazzy; exePath = "/bin/st"; };
+          st-luke = flake-utils.lib.mkApp { drv = packages.st-luke; exePath = "/bin/st"; };
         };
-        apps.default = apps.st-snazzy;
-        defaultApp = apps.st-snazzy;
-        devShell = pkgs.mkShell rec {
-          name = "st-snazzy";
+
+        devShells.default = pkgs.mkShell {
+          name = "st-multi-fork";
           packages = with pkgs; [
-            pkgconfig
+            pkg-config
             xorg.libX11
             xorg.libXft
             fontconfig

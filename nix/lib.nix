@@ -1,36 +1,46 @@
 { lib, writeText }:
 
-# Public boundary for the st-snazzy Nix configuration surface.
+# Public boundary for the multi-fork st Nix configuration surface.
 #
-# Everything reachable from outside this directory imports this file.
-# `_mkConfigDefH.nix` and `_schema.nix` are internal (`_` prefix) — they may
-# change shape between releases. The names below are stable.
+# Internal files (`_`-prefixed) may change shape between releases. This file
+# is stable.
+#
+# Usage from per-fork modules / packages:
+#
+#   stLib = import ./lib.nix { inherit lib writeText; };
+#   schema = (import ./_schema-snazzy.nix { inherit lib; }).schema;
+#   ...
+#
+# `loadFork` is a convenience that bundles the per-fork schema + extraConfig.
 
 let
-  schemaModule = import ./_schema.nix { inherit lib; };
+  loadFork = fork:
+    import (./. + "/_schema-${fork}.nix") { inherit lib; };
+in
+{
+  inherit loadFork;
 
-  inherit (schemaModule) schema defaultColors emitters defaultExtraConfig;
-
-  # mkConfig: build a config.def.h derivation from a user values attrset.
-  # The default `extraConfig` is the verbatim hand-written block of
-  # shortcuts[]/key[]/etc. — see `_schema.nix` for the rationale.
+  # mkConfig: build a config.def.h derivation from a values attrset.
   mkConfig =
-    { values ? { }
-    , extraConfig ? defaultExtraConfig
+    { schema
+    , defaultExtraConfig
+    , values ? { }
+    , extraConfig ? null
     , extraTrailing ? ""
     }:
     import ./_mkConfigDefH.nix { inherit lib writeText; } {
-      inherit schema values extraConfig extraTrailing;
+      inherit schema values extraTrailing;
+      extraConfig =
+        if extraConfig != null then extraConfig else defaultExtraConfig;
     };
 
-in
-{
-  inherit schema defaultColors emitters defaultExtraConfig mkConfig;
-
-  # Module option definitions, derived from the schema. Imported by both
-  # nix/nixos-module.nix and nix/home-manager-module.nix so the two modules
-  # expose an identical surface.
-  mkOptions = { extraConfigDescription }:
+  # mkOptions: produce the `programs.<fork>.config.*` option attrset for a
+  # NixOS or home-manager module, derived from the fork's schema.
+  mkOptions =
+    { schema
+    , defaultExtraConfig
+    , extraConfigDescription
+    }:
     let
       scalarOptions = lib.listToAttrs (map (s: {
         name = s.name;
@@ -48,10 +58,9 @@ in
       };
     };
 
-  # Extract the values attrset (excluding extraConfig) from a module config
-  # for passing into mkConfig.values.
-  pickValues = cfgConfig:
-    let
-      names = map (s: s.name) schema;
+  # Pull `values` (the typed scalars only, no extraConfig) out of a module's
+  # `config.*` attrset for passing into mkConfig.values.
+  pickValues = schema: cfgConfig:
+    let names = map (s: s.name) schema;
     in lib.genAttrs names (n: cfgConfig.${n});
 }

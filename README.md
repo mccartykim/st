@@ -1,9 +1,5 @@
 # St (Suckless Terminal)
 
-## Xresources live-reload demo
-
-<img src="https://github.com/siduck/dotfiles/blob/all/rice%20flex/live-reloadXresources.gif"> <br><br>
-
 ## Dependencies
 
 ```
@@ -29,12 +25,6 @@ zypper in gd-devel libXft-devel harfbuzz-devel
 # Install font-symbola and libXft-bgra
 ```
 
-## Try it out!
-
-Before you install st on your system, you might want to try it out first.
-To do so, simply run (requires [Nix](https://nixos.org/download.html))
-`nix run github:siduck/st`
-
 ## Install
 
 ```
@@ -51,48 +41,26 @@ xrdb merge pathToXresourcesFile
 
 Add `st.url = "github:siduck/st";` to your inputs and install `inputs.st.packages."${system}".st-snazzy` package
 
-### Declarative configuration (NixOS / home-manager / nixpkgs overlay)
+### Declarative configuration (multi-fork: vanilla / snazzy / luke)
 
-This fork ships a typed Nix configuration surface that generates `config.def.h`
-from a schema. Three layers, same schema:
+This fork ships three peer st packages, all schema-driven:
 
-**1. Plain package override** — works on any nixpkgs consumer with no module needed:
+- **`pkgs.st`** — vanilla suckless st 0.9.3
+- **`pkgs.st-snazzy`** — siduck/st (this repo)
+- **`pkgs.st-luke`** — `LukeSmithxyz/st` (master-tracking, rev-pinned)
 
-```nix
-pkgs.st-snazzy.override {
-  config = {
-    font = "Iosevka:pixelsize=14:antialias=true:autohint=true";
-    alpha = 0.92;
-    colors.background = "#1a1a1a";
-  };
-}
-```
-
-**2. Nixpkgs overlay** — adds `st-snazzy` to `pkgs`:
+Each is exposed through the same overlay (`overlays.default`), each has its
+own NixOS / home-manager module (`programs.st`, `programs.st-snazzy`,
+`programs.st-luke`), and each carries a fork-tuned schema (the option
+surface differs per fork — vanilla has `scroll` and `allowwindowops`,
+snazzy has `su_timeout` and `ximspot_update_interval`, luke has
+`alphaOffset` and `alphaUnfocus`). Every option carries the corresponding
+suckless comment as its description.
 
 ```nix
-{
-  inputs.st.url = "github:mccartykim/st";
-  outputs = { nixpkgs, st, ... }: {
-    nixosConfigurations.mybox = nixpkgs.lib.nixosSystem {
-      modules = [{
-        nixpkgs.overlays = [ st.overlays.default ];
-      }];
-    };
-  };
-}
-```
-
-**3. NixOS module** (`st.nixosModules.default`) and **home-manager module**
-(`st.homeManagerModules.default`) — both expose `programs.st-snazzy.*` with
-identical option names. Each typed option carries the corresponding suckless
-comment from `config.def.h` as its description, so `man configuration.nix`
-becomes a usable reference:
-
-```nix
+# NixOS / home-manager
 programs.st-snazzy = {
   enable = true;
-  fontPackage = pkgs.jetbrains-mono;  # auto-registers with fonts.packages
   config = {
     font = "JetBrains Mono:pixelsize=14:antialias=true:autohint=true";
     borderpx = 6;
@@ -104,23 +72,32 @@ programs.st-snazzy = {
     };
   };
 };
+
+# Plain nixpkgs (no module needed)
+pkgs.st.override { config = { font = "Iosevka:pixelsize=14"; }; }
+pkgs.st-luke.override { config = { alphaOffset = -0.1; }; }
 ```
 
-**`extraConfig`** — the typed surface covers all ~40 scalar globals and the
-260-entry color palette. The shortcut/key arrays (`shortcuts[]`, `key[]`,
-`mshortcuts[]`, `mkeys[]`, `selmasks[]`) ship as a raw C string in
-`config.extraConfig` because they reference X11 keysym macros and function
-pointers to symbols defined in `st.c`/`x.c` — typing them in Nix would
-couple this module to one fork's symbol table. The default `extraConfig`
-reproduces the stock hand-written arrays so omitting the option preserves
-upstream keybindings. See `nix/_schema.nix` for the full rationale and to
-override.
+**`extraConfig`** — the typed surface covers ~30-40 scalars per fork plus
+the 260-entry color palette. The shortcut/key arrays (`shortcuts[]`,
+`key[]`, `mshortcuts[]`, `mkeys[]`, `selmasks[]`) ship as a raw C string
+in `config.extraConfig` because they reference X11 keysym macros and
+function pointers to symbols defined in `st.c`/`x.c` — typing them would
+couple the schema to one fork's symbol table. The default `extraConfig`
+reproduces each fork's stock arrays verbatim so omitting the option
+preserves upstream keybindings.
 
-**Internals** — `nix/lib.nix` is the public boundary (`mkConfig`, `schema`,
-`emitters`, `defaultColors`, `defaultExtraConfig`). Files prefixed `_` are
-internal and may change between releases. The generator (`_mkConfigDefH.nix`)
-is schema-driven and has no st-specific knowledge — a future `nix-suckless`
-repo can lift it to wrap dwm, dmenu, surf, slstatus, and friends.
+**Internals** — `nix/lib.nix` is the public boundary (`mkConfig`, `loadFork`,
+`mkOptions`, `pickValues`). `nix/_schema-specs.nix` holds the shared spec
+library; each fork picks specs by name in `nix/_schema-<fork>.nix`. The
+generator (`nix/_mkConfigDefH.nix`) is fork-agnostic — a future
+`nix-suckless` repo can lift it to wrap dwm, dmenu, surf, slstatus, etc.
+
+**Tests** — `flake.checks.${system}.terminal-{vanilla,snazzy,luke}` are
+VM-based render tests that boot an X11 NixOS VM, install the fork's
+package, print a 256-color ANSI background, screendump, and verify the
+exact RGB lands on actual pixels via imagemagick. `nix flake check` runs
+all three. Each takes ~90s.
 
 ## Fonts
 
@@ -144,7 +121,6 @@ repo can lift it to wrap dwm, dmenu, surf, slstatus, and friends.
 - sync patch ( Better draw timing to reduce flicker/tearing and improve animation smoothness )
 - live reload ( change colors/fonts on the fly )
 - st-swapmouse
-  <br>
 
 ## Xresources live-reload
 
@@ -154,52 +130,36 @@ repo can lift it to wrap dwm, dmenu, surf, slstatus, and friends.
 alias rel="xrdb merge pathToXresourcesFile && kill -USR1 $(pidof st)"
 ```
 
-## Ram usage comparison with other terminals and speed test
-
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/rice%20flex/terminal_ramUsage.jpg"> <br><br>
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/rice%20flex/speedTest.png"> <br><br>
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/rice%20flex/speedTest1.png"> <br><br>
-
-( note : This benchmark was done on my low-end machine which has a pentium cpu so the speed results might vary )
-
-## Default Keybindings<br>
+## Default Keybindings
 
 <pre>
-ctrl + shift + c        Copy  <br>
-ctrl + shift + v        Paste <br>
+ctrl + shift + c        Copy
+ctrl + shift + v        Paste
 right click on the terminal ( will paste the copied thing )
 
 (Zoom)
-alt  + comma            Zoom in <br>
-alt  + .                Zoom out <br>
-alt  + g                Reset Zoom<br>
+alt  + comma            Zoom in
+alt  + .                Zoom out
+alt  + g                Reset Zoom
 
 (Transparency)
-alt  + s                Increase Transparency<br>
-alt  + a                Decrease Transparency<br>
-alt  + m                Reset Transparency<br>
+alt  + s                Increase Transparency
+alt  + a                Decrease Transparency
+alt  + m                Reset Transparency
 
-alt + k                 scroll down
-alt + j                 scroll up
+alt + k                 scroll up
+alt + j                 scroll down
 
 mod + shift + enter    open a new terminal with same cwd ( current working directory )
 </pre>
 
-you can change all of these in config.h
-<br>
+you can change all of these in config.h (or via `config.extraConfig` under the Nix modules)
 
 ## Themes/Fonts used
 
-- ls-icons: https://github.com/Yash-Handa/logo-ls <br>
-- Xresources: onedark (just `xrdb merge xresourcesfile`, do this everytime you make any change to xresources file) from this repo itself.<br>
+- ls-icons: https://github.com/Yash-Handa/logo-ls
+- Xresources: onedark (just `xrdb merge xresourcesfile`, do this everytime you make any change to xresources file) from this repo itself.
 - Font: JetbrainsMono Nerd Font + material design icon fonts
-
-## Screenshots:
-
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/misc/delete_this/bruh.png"> <br><br>
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/misc/delete_this/ithree0-36-43.png"> <br><br>
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/misc/delete_this/two7-00.png"> <br><br>
-<img src="https://raw.githubusercontent.com/siduck/dotfiles/all/misc/delete_this/u.png"> <br><hr>
 
 # Credits
 

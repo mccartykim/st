@@ -1,28 +1,32 @@
 final: prev:
 
-# Nixpkgs overlay: exposes `st-snazzy` and a helper for the typed config.
+# Nixpkgs overlay: exposes three peer st packages, all schema-driven, and
+# the public stLib helper.
 #
 # Usage:
-#   nixpkgs.overlays = [ (import "${st-flake}/nix/overlay.nix") ];
-#   environment.systemPackages = [ pkgs.st-snazzy ];
+#   nixpkgs.overlays = [ st-flake.overlays.default ];
+#   environment.systemPackages = [ pkgs.st pkgs.st-snazzy pkgs.st-luke ];
 #
-# Override with a typed config attrset:
-#   pkgs.st-snazzy.override { config = { font = "Iosevka:size=14"; }; }
+# Override with typed config:
+#   pkgs.st-snazzy.override { config = { font = "Iosevka:size=14"; alpha = 0.9; }; }
 #
-# Or pass a fully-formed config.def.h string (legacy / advanced):
-#   pkgs.st-snazzy.override { conf = builtins.readFile ./config.def.h; }
+# Or with a fully-formed config.def.h string (legacy / advanced):
+#   pkgs.st.override { conf = builtins.readFile ./my-config.def.h; }
 #
-# `pkgs.stLibSnazzy` is the public Nix lib (mkConfig, schema, defaults) for
-# downstream tooling that wants to build its own config.def.h derivation
-# without depending on the package.
+# Each package shadows whatever nixpkgs ships (vanilla st, st-snazzy,
+# lukesmithxyz-st) with the schema-enabled version. The schema generator
+# is fork-agnostic — `pkgs.stLib` provides `mkConfig`, `loadFork`, etc.
+# for downstream tooling.
 
 let
   source = ../.;
 in
 {
-  st-snazzy = prev.callPackage (source + "/default.nix") { };
+  st = prev.callPackage (source + "/nix/packages/st-vanilla.nix") { };
+  st-snazzy = prev.callPackage (source + "/nix/packages/st-snazzy.nix") { };
+  st-luke = prev.callPackage (source + "/nix/packages/st-luke.nix") { };
 
-  stLibSnazzy = import (source + "/nix/lib.nix") {
+  stLib = import (source + "/nix/lib.nix") {
     inherit (prev) lib writeText;
   };
 }
